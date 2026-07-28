@@ -1,0 +1,17 @@
+1- connect usrp to labtop then find it on other devices 
+2- ubdate driver by USRP folder 
+3-run the python "C:\Users\Moham\radioconda\Library\bin\uhd\utils\uhd_images_downloader.py"
+C:\Users\Moham\radioconda\Library\lib\uhd\utils
+4-uhd_find_devices
+5-uhd_usrp_probe
+
+
+
+
+sudo apt update
+sudo apt install uhd-host
+uhd_config_info --version
+lsusb
+sudo uhd_images_downloader
+sudo uhd_usrp_probe
+uhd_find_devices

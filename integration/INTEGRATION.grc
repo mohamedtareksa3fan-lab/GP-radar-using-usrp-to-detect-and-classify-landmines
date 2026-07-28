@@ -1,0 +1,1033 @@
+options:
+  parameters:
+    author: ''
+    catch_exceptions: 'True'
+    category: '[GRC Hier Blocks]'
+    cmake_opt: ''
+    comment: ''
+    copyright: ''
+    description: ''
+    gen_cmake: 'On'
+    gen_linking: dynamic
+    generate_options: qt_gui
+    hier_block_src_path: '.:'
+    id: INTEGRATION
+    max_nouts: '0'
+    output_language: python
+    placement: (0,0)
+    qt_qss_theme: ''
+    realtime_scheduling: ''
+    run: 'True'
+    run_command: '{python} -u {filename}'
+    run_options: prompt
+    sizing_mode: fixed
+    thread_safe_setters: ''
+    title: Not titled yet
+    window_size: (1000,1000)
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [8, 8]
+    rotation: 0
+    state: enabled
+
+blocks:
+- name: samp_rate
+  id: variable
+  parameters:
+    comment: ''
+    value: '200000'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [200, 12]
+    rotation: 0
+    state: enabled
+- name: analog_sig_source_x_0
+  id: analog_sig_source_x
+  parameters:
+    affinity: ''
+    alias: ''
+    amp: '5'
+    comment: ''
+    freq: 10e3
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    offset: '0'
+    phase: '0'
+    samp_rate: samp_rate
+    showports: 'False'
+    type: complex
+    waveform: analog.GR_COS_WAVE
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [136, 148.0]
+    rotation: 0
+    state: enabled
+- name: epy_block_0_0
+  id: epy_block
+  parameters:
+    _source_code: "import numpy as np\nfrom gnuradio import gr\nimport matplotlib.pyplot\
+      \ as plt\nimport csv\n\nclass feature_extract(gr.sync_block):\n    def __init__(self):\n\
+      \        gr.sync_block.__init__(self,\n            name=\"feature_extract\"\
+      ,\n            in_sig=[np.complex64],\n            out_sig=[np.float32] * 10)\
+      \  # 10 outputs\n\n        self.window_size = 5000\n        self.sampling_rate\
+      \ = 1e9\n        self.Ts = 1 / self.sampling_rate\n        self.adjusted_c =\
+      \ 0.6e8  # velocity in sand\n        self.buffer = np.array([], dtype=np.complex64)\n\
+      \n        # Storage lists for plotting\n        self.amplitudes = []\n     \
+      \   self.depths = []\n        self.entropies = []\n        self.total_energies\
+      \ = []\n        self.spectral_flatness = []\n        self.normalized_amplitudes\
+      \ = []\n\n        # Output data for ML\n        self.ml_outputs = []\n\n   \
+      \     # Open CSV file for writing\n        self.csv_file = open(\"features_outputtttt.csv\"\
+      , \"w\", newline='')\n        self.csv_writer = csv.writer(self.csv_file)\n\
+      \        self.csv_writer.writerow([\n            \"Amplitude\", \"Normalized\
+      \ Amplitude\", \"Depth (cm)\", \"Entropy\",\n            \"Total Energy\", \"\
+      Spectral Flatness\", \"Permittivity\", \"Conductivity\",\n            \"Autocorr\
+      \ Width\", \"Phase Variance\"\n        ])\n\n    def estimate_moisture_level(self,\
+      \ amplitude):\n        return min(amplitude / 0.01, 1)\n\n    def estimate_permittivity_and_conductivity(self,\
+      \ moisture_level):\n        epsilon_r = 2 + 12 * moisture_level\n        sigma\
+      \ = 0.001 + 0.2 * moisture_level\n        return epsilon_r, sigma\n\n    def\
+      \ process_window(self, window):\n        magnitude = np.abs(window)\n      \
+      \  amplitude = np.max(magnitude)\n\n        # Skip first 5 cm\n        min_depth_cm\
+      \ = 5\n        min_tof = (min_depth_cm / 100 * 2) / (self.adjusted_c / np.sqrt(2))\n\
+      \        min_index = int(min_tof / self.Ts)\n\n        search_range = magnitude[min_index:]\n\
+      \        if len(search_range) == 0:\n            return\n\n        peak_index\
+      \ = min_index + np.argmax(search_range)\n        tof = peak_index * self.Ts\n\
+      \n        # Autocorr width\n        autocorr = np.correlate(magnitude, magnitude,\
+      \ mode='full')\n        autocorr = autocorr[autocorr.size // 2:]\n        autocorr\
+      \ /= np.max(autocorr)\n        idx_above_half = np.where(autocorr >= 0.7)[0]\n\
+      \        autocorr_width = idx_above_half[-1] * self.Ts * 1e9 if len(idx_above_half)\
+      \ > 0 else 0\n\n        # Entropy\n        hist, _ = np.histogram(magnitude,\
+      \ bins=50, density=True)\n        hist = hist + 1e-12\n        entropy = -np.sum(hist\
+      \ * np.log(hist))\n\n        # Energy\n        total_energy = np.sum(magnitude\
+      \ ** 2)\n\n        # Spectral Flatness\n        mag_spec = np.abs(np.fft.fft(window))\n\
+      \        geo_mean = np.exp(np.mean(np.log(mag_spec + 1e-12)))\n        arith_mean\
+      \ = np.mean(mag_spec)\n        flatness = geo_mean / arith_mean\n\n        #\
+      \ Depth\n        moisture_level = self.estimate_moisture_level(amplitude)\n\
+      \        epsilon_r, sigma = self.estimate_permittivity_and_conductivity(moisture_level)\n\
+      \        v = self.adjusted_c / np.sqrt(epsilon_r)\n        depth_cm = (tof *\
+      \ v / 2) * 100\n        depth_cm = 50 if depth_cm > 50 or depth_cm < 0 else\
+      \ depth_cm\n        depth_value = depth_cm if amplitude > 0.003 else 50.0\n\n\
+      \        norm_amp = amplitude / depth_value if depth_value != 0 else 0\n   \
+      \     phase_var = np.var(np.angle(window))\n\n        # Store for plotting\n\
+      \        self.amplitudes.append(amplitude)\n        self.depths.append(depth_value)\n\
+      \        self.entropies.append(entropy)\n        self.total_energies.append(total_energy)\n\
+      \        self.spectral_flatness.append(flatness)\n        self.normalized_amplitudes.append(norm_amp)\n\
+      \n        # Save to CSV\n        self.csv_writer.writerow([\n            amplitude,\n\
+      \            norm_amp,\n            depth_value,\n            entropy,\n   \
+      \         total_energy,\n            flatness,\n            epsilon_r,\n   \
+      \         sigma,\n            autocorr_width,\n            phase_var\n     \
+      \   ])\n\n        # Store for ML output\n        self.ml_outputs.append([\n\
+      \            amplitude,\n            norm_amp,\n            depth_value,\n \
+      \           entropy,\n            total_energy,\n            flatness,\n   \
+      \         epsilon_r,\n            sigma,\n            autocorr_width,\n    \
+      \        phase_var\n        ])\n\n    def work(self, input_items, output_items):\n\
+      \        in0 = input_items[0]\n        noutput_items = len(in0)\n\n        #\
+      \ initialize all outputs with zeros\n        for k in range(10):\n         \
+      \   output_items[k][:] = np.zeros(noutput_items, dtype=np.float32)\n\n     \
+      \   self.buffer = np.concatenate((self.buffer, in0))\n\n        output_index\
+      \ = 0\n        while len(self.buffer) >= self.window_size and output_index <\
+      \ noutput_items:\n            window = self.buffer[:self.window_size]\n    \
+      \        self.process_window(window)\n            self.buffer = self.buffer[self.window_size:]\n\
+      \n            if len(self.ml_outputs) > 0:\n                values = self.ml_outputs.pop(0)\n\
+      \                for i in range(10):\n                    output_items[i][output_index]\
+      \ = values[i]\n\n            output_index += 1\n\n        return noutput_items\n\
+      \n    def __del__(self):\n        self.csv_file.close()\n\n"
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    _io_cache: ('feature_extract', 'feature_extract', [], [('0', 'complex', 1)], [('0',
+      'float', 1), ('1', 'float', 1), ('2', 'float', 1), ('3', 'float', 1), ('4',
+      'float', 1), ('5', 'float', 1), ('6', 'float', 1), ('7', 'float', 1), ('8',
+      'float', 1), ('9', 'float', 1)], '', [])
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [888, 208.0]
+    rotation: 0
+    state: true
+- name: epy_block_0_0_0
+  id: epy_block
+  parameters:
+    _source_code: "import numpy as np\nfrom gnuradio import gr\nimport joblib\nimport\
+      \ os\n\nclass blk(gr.sync_block):\n    \"\"\"\n    ML Classifier Block (10 features\
+      \ \u2192 class 0/1/2)\n    Loads model and scaler, processes inputs in batches,\
+      \ and outputs predictions.\n    \"\"\"\n\n    def __init__(self, model_path=\"\
+      \", scaler_path=\"\", batch_size=1024, output_type=\"short\"):\n        # Detect\
+      \ output type\n        output_type = str(output_type).lower()\n        if output_type\
+      \ == \"short\":\n            out_sig = [np.int16]\n            self.out_type\
+      \ = np.int16\n        elif output_type == \"int\":\n            out_sig = [np.int32]\n\
+      \            self.out_type = np.int32\n        elif output_type == \"float\"\
+      :\n            out_sig = [np.float32]\n            self.out_type = np.float32\n\
+      \        else:\n            out_sig = [np.int16]\n            self.out_type\
+      \ = np.int16\n            print(\"[ML Block] Invalid output_type provided. Defaulting\
+      \ to 'short'.\")\n\n        gr.sync_block.__init__(\n            self,\n   \
+      \         name=\"ML Classifier Block\",\n            in_sig=[np.float32]*10,\n\
+      \            out_sig=out_sig,\n        )\n\n        self.model_path = str(model_path).strip()\n\
+      \        self.scaler_path = str(scaler_path).strip()\n        self.batch_size\
+      \ = max(1, int(batch_size))  # Must be at least 1\n\n        self.model = None\n\
+      \        self.scaler = None\n        self.model_loaded = False\n        self.load_attempted\
+      \ = False\n        self.total_samples = 0\n        self.error_count = 0\n\n\
+      \        print(\"=\"*50)\n        print(\"[ML Block Initialized]\")\n      \
+      \  print(f\"Model path: {self.model_path}\")\n        print(f\"Scaler path:\
+      \ {self.scaler_path}\")\n        print(f\"Batch size: {self.batch_size}\")\n\
+      \        print(f\"Output type: {output_type}\")\n        print(\"=\"*50)\n\n\
+      \        if self.model_path and self.scaler_path:\n            self.load_model()\n\
+      \        else:\n            print(\"[ML Block] No model/scaler path provided.\
+      \ Will output zeros.\")\n\n    def load_model(self):\n        if self.load_attempted:\n\
+      \            return self.model_loaded\n        self.load_attempted = True\n\n\
+      \        try:\n            if not os.path.exists(self.model_path):\n       \
+      \         print(f\"[ML Block] ERROR: Model file not found at: {self.model_path}\"\
+      )\n                return False\n            if not os.path.exists(self.scaler_path):\n\
+      \                print(f\"[ML Block] ERROR: Scaler file not found at: {self.scaler_path}\"\
+      )\n                return False\n\n            print(\"[ML Block] Loading model\
+      \ and scaler...\")\n            self.model = joblib.load(self.model_path)\n\
+      \            self.scaler = joblib.load(self.scaler_path)\n\n            # Validate\
+      \ model\n            test = np.zeros((1, 10))\n            _ = self.model.predict(self.scaler.transform(test))\n\
+      \            self.model_loaded = True\n            print(\"[ML Block] Model\
+      \ and scaler loaded successfully.\")\n\n        except Exception as e:\n   \
+      \         print(f\"[ML Block] ERROR during model loading: {e}\")\n         \
+      \   self.model_loaded = False\n        return self.model_loaded\n\n    def work(self,\
+      \ input_items, output_items):\n        n = len(input_items[0])\n        output\
+      \ = output_items[0]\n\n        if not self.model_loaded:\n            output[:n]\
+      \ = self.out_type(0)\n            return n\n\n        try:\n            idx\
+      \ = 0\n            while idx < n:\n                end = min(idx + self.batch_size,\
+      \ n)\n                size = end - idx\n\n                # Build feature matrix\
+      \ (batch)\n                batch = np.zeros((size, 10), dtype=np.float32)\n\
+      \                for i in range(10):\n                    batch[:, i] = input_items[i][idx:end]\n\
+      \n                # Scale features\n                scaled = self.scaler.transform(batch)\n\
+      \n                # Predict\n                pred = self.model.predict(scaled).astype(self.out_type)\n\
+      \                output[idx:end] = pred\n                idx = end\n       \
+      \         self.total_samples += size\n\n        except Exception as e:\n   \
+      \         print(f\"[ML Block] ERROR during prediction: {e}\")\n            self.error_count\
+      \ += 1\n            output[:n] = self.out_type(0)\n\n        return n\n\n  \
+      \  def stop(self):\n        print(\"[ML Block] Finished.\")\n        print(f\"\
+      Total processed: {self.total_samples}\")\n        print(f\"Total errors: {self.error_count}\"\
+      )\n        return True\n"
+    affinity: ''
+    alias: ''
+    batch_size: '1024'
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    model_path: r"D:\4th communication\Graduation project\integration\random_forest_model
+      (1).joblib"
+    output_type: float
+    scaler_path: r"D:\4th communication\Graduation project\integration\scaler (1).joblib"
+  states:
+    _io_cache: "('ML Classifier Block', 'blk', [('model_path', \"''\"), ('scaler_path',\
+      \ \"''\"), ('batch_size', '1024'), ('output_type', \"'short'\")], [('0', 'float',\
+      \ 1), ('1', 'float', 1), ('2', 'float', 1), ('3', 'float', 1), ('4', 'float',\
+      \ 1), ('5', 'float', 1), ('6', 'float', 1), ('7', 'float', 1), ('8', 'float',\
+      \ 1), ('9', 'float', 1)], [('0', 'short', 1)], '\\n    ML Classifier Block (10\
+      \ features \u2192 class 0/1/2)\\n    Loads model and scaler, processes inputs\
+      \ in batches, and outputs predictions.\\n    ', ['batch_size', 'model_path',\
+      \ 'scaler_path'])"
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1256, 136.0]
+    rotation: 0
+    state: enabled
+- name: qtgui_number_sink_0
+  id: qtgui_number_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    autoscale: 'False'
+    avg: '0'
+    color1: ("black", "black")
+    color10: ("black", "black")
+    color2: ("black", "black")
+    color3: ("black", "black")
+    color4: ("black", "black")
+    color5: ("black", "black")
+    color6: ("black", "black")
+    color7: ("black", "black")
+    color8: ("black", "black")
+    color9: ("black", "black")
+    comment: ''
+    factor1: '1'
+    factor10: '1'
+    factor2: '1'
+    factor3: '1'
+    factor4: '1'
+    factor5: '1'
+    factor6: '1'
+    factor7: '1'
+    factor8: '1'
+    factor9: '1'
+    graph_type: qtgui.NUM_GRAPH_HORIZ
+    gui_hint: ''
+    label1: ''
+    label10: ''
+    label2: ''
+    label3: ''
+    label4: ''
+    label5: ''
+    label6: ''
+    label7: ''
+    label8: ''
+    label9: ''
+    max: '2'
+    min: '0'
+    name: '"CLASS"'
+    nconnections: '1'
+    type: short
+    unit1: ''
+    unit10: ''
+    unit2: ''
+    unit3: ''
+    unit4: ''
+    unit5: ''
+    unit6: ''
+    unit7: ''
+    unit8: ''
+    unit9: ''
+    update_time: '0.10'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1536, 236.0]
+    rotation: 0
+    state: enabled
+- name: uhd_usrp_sink_0
+  id: uhd_usrp_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    ant0: '"TX/RX"'
+    ant1: '"TX/RX"'
+    ant10: '"TX/RX"'
+    ant11: '"TX/RX"'
+    ant12: '"TX/RX"'
+    ant13: '"TX/RX"'
+    ant14: '"TX/RX"'
+    ant15: '"TX/RX"'
+    ant16: '"TX/RX"'
+    ant17: '"TX/RX"'
+    ant18: '"TX/RX"'
+    ant19: '"TX/RX"'
+    ant2: '"TX/RX"'
+    ant20: '"TX/RX"'
+    ant21: '"TX/RX"'
+    ant22: '"TX/RX"'
+    ant23: '"TX/RX"'
+    ant24: '"TX/RX"'
+    ant25: '"TX/RX"'
+    ant26: '"TX/RX"'
+    ant27: '"TX/RX"'
+    ant28: '"TX/RX"'
+    ant29: '"TX/RX"'
+    ant3: '"TX/RX"'
+    ant30: '"TX/RX"'
+    ant31: '"TX/RX"'
+    ant4: '"TX/RX"'
+    ant5: '"TX/RX"'
+    ant6: '"TX/RX"'
+    ant7: '"TX/RX"'
+    ant8: '"TX/RX"'
+    ant9: '"TX/RX"'
+    bw0: samp_rate
+    bw1: '0'
+    bw10: '0'
+    bw11: '0'
+    bw12: '0'
+    bw13: '0'
+    bw14: '0'
+    bw15: '0'
+    bw16: '0'
+    bw17: '0'
+    bw18: '0'
+    bw19: '0'
+    bw2: '0'
+    bw20: '0'
+    bw21: '0'
+    bw22: '0'
+    bw23: '0'
+    bw24: '0'
+    bw25: '0'
+    bw26: '0'
+    bw27: '0'
+    bw28: '0'
+    bw29: '0'
+    bw3: '0'
+    bw30: '0'
+    bw31: '0'
+    bw4: '0'
+    bw5: '0'
+    bw6: '0'
+    bw7: '0'
+    bw8: '0'
+    bw9: '0'
+    center_freq0: 2.2e9
+    center_freq1: '0'
+    center_freq10: '0'
+    center_freq11: '0'
+    center_freq12: '0'
+    center_freq13: '0'
+    center_freq14: '0'
+    center_freq15: '0'
+    center_freq16: '0'
+    center_freq17: '0'
+    center_freq18: '0'
+    center_freq19: '0'
+    center_freq2: '0'
+    center_freq20: '0'
+    center_freq21: '0'
+    center_freq22: '0'
+    center_freq23: '0'
+    center_freq24: '0'
+    center_freq25: '0'
+    center_freq26: '0'
+    center_freq27: '0'
+    center_freq28: '0'
+    center_freq29: '0'
+    center_freq3: '0'
+    center_freq30: '0'
+    center_freq31: '0'
+    center_freq4: '0'
+    center_freq5: '0'
+    center_freq6: '0'
+    center_freq7: '0'
+    center_freq8: '0'
+    center_freq9: '0'
+    clock_rate: 0e0
+    clock_source0: ''
+    clock_source1: ''
+    clock_source2: ''
+    clock_source3: ''
+    clock_source4: ''
+    clock_source5: ''
+    clock_source6: ''
+    clock_source7: ''
+    comment: ''
+    dev_addr: '""'
+    dev_args: ''
+    gain0: '20'
+    gain1: '0'
+    gain10: '0'
+    gain11: '0'
+    gain12: '0'
+    gain13: '0'
+    gain14: '0'
+    gain15: '0'
+    gain16: '0'
+    gain17: '0'
+    gain18: '0'
+    gain19: '0'
+    gain2: '0'
+    gain20: '0'
+    gain21: '0'
+    gain22: '0'
+    gain23: '0'
+    gain24: '0'
+    gain25: '0'
+    gain26: '0'
+    gain27: '0'
+    gain28: '0'
+    gain29: '0'
+    gain3: '0'
+    gain30: '0'
+    gain31: '0'
+    gain4: '0'
+    gain5: '0'
+    gain6: '0'
+    gain7: '0'
+    gain8: '0'
+    gain9: '0'
+    gain_type0: default
+    gain_type1: default
+    gain_type10: default
+    gain_type11: default
+    gain_type12: default
+    gain_type13: default
+    gain_type14: default
+    gain_type15: default
+    gain_type16: default
+    gain_type17: default
+    gain_type18: default
+    gain_type19: default
+    gain_type2: default
+    gain_type20: default
+    gain_type21: default
+    gain_type22: default
+    gain_type23: default
+    gain_type24: default
+    gain_type25: default
+    gain_type26: default
+    gain_type27: default
+    gain_type28: default
+    gain_type29: default
+    gain_type3: default
+    gain_type30: default
+    gain_type31: default
+    gain_type4: default
+    gain_type5: default
+    gain_type6: default
+    gain_type7: default
+    gain_type8: default
+    gain_type9: default
+    len_tag_name: '""'
+    lo_export0: 'False'
+    lo_export1: 'False'
+    lo_export10: 'False'
+    lo_export11: 'False'
+    lo_export12: 'False'
+    lo_export13: 'False'
+    lo_export14: 'False'
+    lo_export15: 'False'
+    lo_export16: 'False'
+    lo_export17: 'False'
+    lo_export18: 'False'
+    lo_export19: 'False'
+    lo_export2: 'False'
+    lo_export20: 'False'
+    lo_export21: 'False'
+    lo_export22: 'False'
+    lo_export23: 'False'
+    lo_export24: 'False'
+    lo_export25: 'False'
+    lo_export26: 'False'
+    lo_export27: 'False'
+    lo_export28: 'False'
+    lo_export29: 'False'
+    lo_export3: 'False'
+    lo_export30: 'False'
+    lo_export31: 'False'
+    lo_export4: 'False'
+    lo_export5: 'False'
+    lo_export6: 'False'
+    lo_export7: 'False'
+    lo_export8: 'False'
+    lo_export9: 'False'
+    lo_source0: internal
+    lo_source1: internal
+    lo_source10: internal
+    lo_source11: internal
+    lo_source12: internal
+    lo_source13: internal
+    lo_source14: internal
+    lo_source15: internal
+    lo_source16: internal
+    lo_source17: internal
+    lo_source18: internal
+    lo_source19: internal
+    lo_source2: internal
+    lo_source20: internal
+    lo_source21: internal
+    lo_source22: internal
+    lo_source23: internal
+    lo_source24: internal
+    lo_source25: internal
+    lo_source26: internal
+    lo_source27: internal
+    lo_source28: internal
+    lo_source29: internal
+    lo_source3: internal
+    lo_source30: internal
+    lo_source31: internal
+    lo_source4: internal
+    lo_source5: internal
+    lo_source6: internal
+    lo_source7: internal
+    lo_source8: internal
+    lo_source9: internal
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    nchan: '1'
+    num_mboards: '1'
+    otw: ''
+    samp_rate: samp_rate
+    sd_spec0: ''
+    sd_spec1: ''
+    sd_spec2: ''
+    sd_spec3: ''
+    sd_spec4: ''
+    sd_spec5: ''
+    sd_spec6: ''
+    sd_spec7: ''
+    show_lo_controls: 'False'
+    start_time: '-1.0'
+    stream_args: ''
+    stream_chans: '[]'
+    sync: none
+    time_source0: ''
+    time_source1: ''
+    time_source2: ''
+    time_source3: ''
+    time_source4: ''
+    time_source5: ''
+    time_source6: ''
+    time_source7: ''
+    type: fc32
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [464, 60.0]
+    rotation: 0
+    state: enabled
+- name: uhd_usrp_source_0
+  id: uhd_usrp_source
+  parameters:
+    affinity: ''
+    alias: ''
+    ant0: '"RX2"'
+    ant1: '"RX2"'
+    ant10: '"RX2"'
+    ant11: '"RX2"'
+    ant12: '"RX2"'
+    ant13: '"RX2"'
+    ant14: '"RX2"'
+    ant15: '"RX2"'
+    ant16: '"RX2"'
+    ant17: '"RX2"'
+    ant18: '"RX2"'
+    ant19: '"RX2"'
+    ant2: '"RX2"'
+    ant20: '"RX2"'
+    ant21: '"RX2"'
+    ant22: '"RX2"'
+    ant23: '"RX2"'
+    ant24: '"RX2"'
+    ant25: '"RX2"'
+    ant26: '"RX2"'
+    ant27: '"RX2"'
+    ant28: '"RX2"'
+    ant29: '"RX2"'
+    ant3: '"RX2"'
+    ant30: '"RX2"'
+    ant31: '"RX2"'
+    ant4: '"RX2"'
+    ant5: '"RX2"'
+    ant6: '"RX2"'
+    ant7: '"RX2"'
+    ant8: '"RX2"'
+    ant9: '"RX2"'
+    bw0: samp_rate
+    bw1: '0'
+    bw10: '0'
+    bw11: '0'
+    bw12: '0'
+    bw13: '0'
+    bw14: '0'
+    bw15: '0'
+    bw16: '0'
+    bw17: '0'
+    bw18: '0'
+    bw19: '0'
+    bw2: '0'
+    bw20: '0'
+    bw21: '0'
+    bw22: '0'
+    bw23: '0'
+    bw24: '0'
+    bw25: '0'
+    bw26: '0'
+    bw27: '0'
+    bw28: '0'
+    bw29: '0'
+    bw3: '0'
+    bw30: '0'
+    bw31: '0'
+    bw4: '0'
+    bw5: '0'
+    bw6: '0'
+    bw7: '0'
+    bw8: '0'
+    bw9: '0'
+    center_freq0: 2.2e9
+    center_freq1: '0'
+    center_freq10: '0'
+    center_freq11: '0'
+    center_freq12: '0'
+    center_freq13: '0'
+    center_freq14: '0'
+    center_freq15: '0'
+    center_freq16: '0'
+    center_freq17: '0'
+    center_freq18: '0'
+    center_freq19: '0'
+    center_freq2: '0'
+    center_freq20: '0'
+    center_freq21: '0'
+    center_freq22: '0'
+    center_freq23: '0'
+    center_freq24: '0'
+    center_freq25: '0'
+    center_freq26: '0'
+    center_freq27: '0'
+    center_freq28: '0'
+    center_freq29: '0'
+    center_freq3: '0'
+    center_freq30: '0'
+    center_freq31: '0'
+    center_freq4: '0'
+    center_freq5: '0'
+    center_freq6: '0'
+    center_freq7: '0'
+    center_freq8: '0'
+    center_freq9: '0'
+    clock_rate: 0e0
+    clock_source0: ''
+    clock_source1: ''
+    clock_source2: ''
+    clock_source3: ''
+    clock_source4: ''
+    clock_source5: ''
+    clock_source6: ''
+    clock_source7: ''
+    comment: ''
+    dc_offs0: 0+0j
+    dc_offs1: 0+0j
+    dc_offs10: 0+0j
+    dc_offs11: 0+0j
+    dc_offs12: 0+0j
+    dc_offs13: 0+0j
+    dc_offs14: 0+0j
+    dc_offs15: 0+0j
+    dc_offs16: 0+0j
+    dc_offs17: 0+0j
+    dc_offs18: 0+0j
+    dc_offs19: 0+0j
+    dc_offs2: 0+0j
+    dc_offs20: 0+0j
+    dc_offs21: 0+0j
+    dc_offs22: 0+0j
+    dc_offs23: 0+0j
+    dc_offs24: 0+0j
+    dc_offs25: 0+0j
+    dc_offs26: 0+0j
+    dc_offs27: 0+0j
+    dc_offs28: 0+0j
+    dc_offs29: 0+0j
+    dc_offs3: 0+0j
+    dc_offs30: 0+0j
+    dc_offs31: 0+0j
+    dc_offs4: 0+0j
+    dc_offs5: 0+0j
+    dc_offs6: 0+0j
+    dc_offs7: 0+0j
+    dc_offs8: 0+0j
+    dc_offs9: 0+0j
+    dc_offs_enb0: default
+    dc_offs_enb1: default
+    dc_offs_enb10: default
+    dc_offs_enb11: default
+    dc_offs_enb12: default
+    dc_offs_enb13: default
+    dc_offs_enb14: default
+    dc_offs_enb15: default
+    dc_offs_enb16: default
+    dc_offs_enb17: default
+    dc_offs_enb18: default
+    dc_offs_enb19: default
+    dc_offs_enb2: default
+    dc_offs_enb20: default
+    dc_offs_enb21: default
+    dc_offs_enb22: default
+    dc_offs_enb23: default
+    dc_offs_enb24: default
+    dc_offs_enb25: default
+    dc_offs_enb26: default
+    dc_offs_enb27: default
+    dc_offs_enb28: default
+    dc_offs_enb29: default
+    dc_offs_enb3: default
+    dc_offs_enb30: default
+    dc_offs_enb31: default
+    dc_offs_enb4: default
+    dc_offs_enb5: default
+    dc_offs_enb6: default
+    dc_offs_enb7: default
+    dc_offs_enb8: default
+    dc_offs_enb9: default
+    dev_addr: '""'
+    dev_args: ''
+    gain0: '20'
+    gain1: '0'
+    gain10: '0'
+    gain11: '0'
+    gain12: '0'
+    gain13: '0'
+    gain14: '0'
+    gain15: '0'
+    gain16: '0'
+    gain17: '0'
+    gain18: '0'
+    gain19: '0'
+    gain2: '0'
+    gain20: '0'
+    gain21: '0'
+    gain22: '0'
+    gain23: '0'
+    gain24: '0'
+    gain25: '0'
+    gain26: '0'
+    gain27: '0'
+    gain28: '0'
+    gain29: '0'
+    gain3: '0'
+    gain30: '0'
+    gain31: '0'
+    gain4: '0'
+    gain5: '0'
+    gain6: '0'
+    gain7: '0'
+    gain8: '0'
+    gain9: '0'
+    gain_type0: default
+    gain_type1: default
+    gain_type10: default
+    gain_type11: default
+    gain_type12: default
+    gain_type13: default
+    gain_type14: default
+    gain_type15: default
+    gain_type16: default
+    gain_type17: default
+    gain_type18: default
+    gain_type19: default
+    gain_type2: default
+    gain_type20: default
+    gain_type21: default
+    gain_type22: default
+    gain_type23: default
+    gain_type24: default
+    gain_type25: default
+    gain_type26: default
+    gain_type27: default
+    gain_type28: default
+    gain_type29: default
+    gain_type3: default
+    gain_type30: default
+    gain_type31: default
+    gain_type4: default
+    gain_type5: default
+    gain_type6: default
+    gain_type7: default
+    gain_type8: default
+    gain_type9: default
+    iq_imbal0: 0+0j
+    iq_imbal1: 0+0j
+    iq_imbal10: 0+0j
+    iq_imbal11: 0+0j
+    iq_imbal12: 0+0j
+    iq_imbal13: 0+0j
+    iq_imbal14: 0+0j
+    iq_imbal15: 0+0j
+    iq_imbal16: 0+0j
+    iq_imbal17: 0+0j
+    iq_imbal18: 0+0j
+    iq_imbal19: 0+0j
+    iq_imbal2: 0+0j
+    iq_imbal20: 0+0j
+    iq_imbal21: 0+0j
+    iq_imbal22: 0+0j
+    iq_imbal23: 0+0j
+    iq_imbal24: 0+0j
+    iq_imbal25: 0+0j
+    iq_imbal26: 0+0j
+    iq_imbal27: 0+0j
+    iq_imbal28: 0+0j
+    iq_imbal29: 0+0j
+    iq_imbal3: 0+0j
+    iq_imbal30: 0+0j
+    iq_imbal31: 0+0j
+    iq_imbal4: 0+0j
+    iq_imbal5: 0+0j
+    iq_imbal6: 0+0j
+    iq_imbal7: 0+0j
+    iq_imbal8: 0+0j
+    iq_imbal9: 0+0j
+    iq_imbal_enb0: default
+    iq_imbal_enb1: default
+    iq_imbal_enb10: default
+    iq_imbal_enb11: default
+    iq_imbal_enb12: default
+    iq_imbal_enb13: default
+    iq_imbal_enb14: default
+    iq_imbal_enb15: default
+    iq_imbal_enb16: default
+    iq_imbal_enb17: default
+    iq_imbal_enb18: default
+    iq_imbal_enb19: default
+    iq_imbal_enb2: default
+    iq_imbal_enb20: default
+    iq_imbal_enb21: default
+    iq_imbal_enb22: default
+    iq_imbal_enb23: default
+    iq_imbal_enb24: default
+    iq_imbal_enb25: default
+    iq_imbal_enb26: default
+    iq_imbal_enb27: default
+    iq_imbal_enb28: default
+    iq_imbal_enb29: default
+    iq_imbal_enb3: default
+    iq_imbal_enb30: default
+    iq_imbal_enb31: default
+    iq_imbal_enb4: default
+    iq_imbal_enb5: default
+    iq_imbal_enb6: default
+    iq_imbal_enb7: default
+    iq_imbal_enb8: default
+    iq_imbal_enb9: default
+    lo_export0: 'False'
+    lo_export1: 'False'
+    lo_export10: 'False'
+    lo_export11: 'False'
+    lo_export12: 'False'
+    lo_export13: 'False'
+    lo_export14: 'False'
+    lo_export15: 'False'
+    lo_export16: 'False'
+    lo_export17: 'False'
+    lo_export18: 'False'
+    lo_export19: 'False'
+    lo_export2: 'False'
+    lo_export20: 'False'
+    lo_export21: 'False'
+    lo_export22: 'False'
+    lo_export23: 'False'
+    lo_export24: 'False'
+    lo_export25: 'False'
+    lo_export26: 'False'
+    lo_export27: 'False'
+    lo_export28: 'False'
+    lo_export29: 'False'
+    lo_export3: 'False'
+    lo_export30: 'False'
+    lo_export31: 'False'
+    lo_export4: 'False'
+    lo_export5: 'False'
+    lo_export6: 'False'
+    lo_export7: 'False'
+    lo_export8: 'False'
+    lo_export9: 'False'
+    lo_source0: internal
+    lo_source1: internal
+    lo_source10: internal
+    lo_source11: internal
+    lo_source12: internal
+    lo_source13: internal
+    lo_source14: internal
+    lo_source15: internal
+    lo_source16: internal
+    lo_source17: internal
+    lo_source18: internal
+    lo_source19: internal
+    lo_source2: internal
+    lo_source20: internal
+    lo_source21: internal
+    lo_source22: internal
+    lo_source23: internal
+    lo_source24: internal
+    lo_source25: internal
+    lo_source26: internal
+    lo_source27: internal
+    lo_source28: internal
+    lo_source29: internal
+    lo_source3: internal
+    lo_source30: internal
+    lo_source31: internal
+    lo_source4: internal
+    lo_source5: internal
+    lo_source6: internal
+    lo_source7: internal
+    lo_source8: internal
+    lo_source9: internal
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    nchan: '1'
+    num_mboards: '1'
+    otw: ''
+    rx_agc0: Default
+    rx_agc1: Default
+    rx_agc10: Default
+    rx_agc11: Default
+    rx_agc12: Default
+    rx_agc13: Default
+    rx_agc14: Default
+    rx_agc15: Default
+    rx_agc16: Default
+    rx_agc17: Default
+    rx_agc18: Default
+    rx_agc19: Default
+    rx_agc2: Default
+    rx_agc20: Default
+    rx_agc21: Default
+    rx_agc22: Default
+    rx_agc23: Default
+    rx_agc24: Default
+    rx_agc25: Default
+    rx_agc26: Default
+    rx_agc27: Default
+    rx_agc28: Default
+    rx_agc29: Default
+    rx_agc3: Default
+    rx_agc30: Default
+    rx_agc31: Default
+    rx_agc4: Default
+    rx_agc5: Default
+    rx_agc6: Default
+    rx_agc7: Default
+    rx_agc8: Default
+    rx_agc9: Default
+    samp_rate: samp_rate
+    sd_spec0: ''
+    sd_spec1: ''
+    sd_spec2: ''
+    sd_spec3: ''
+    sd_spec4: ''
+    sd_spec5: ''
+    sd_spec6: ''
+    sd_spec7: ''
+    show_lo_controls: 'False'
+    start_time: '-1.0'
+    stream_args: ''
+    stream_chans: '[]'
+    sync: none
+    time_source0: ''
+    time_source1: ''
+    time_source2: ''
+    time_source3: ''
+    time_source4: ''
+    time_source5: ''
+    time_source6: ''
+    time_source7: ''
+    type: fc32
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [528, 280.0]
+    rotation: 0
+    state: enabled
+
+connections:
+- [analog_sig_source_x_0, '0', uhd_usrp_sink_0, '0']
+- [epy_block_0_0, '0', epy_block_0_0_0, '0']
+- [epy_block_0_0, '1', epy_block_0_0_0, '1']
+- [epy_block_0_0, '2', epy_block_0_0_0, '2']
+- [epy_block_0_0, '3', epy_block_0_0_0, '3']
+- [epy_block_0_0, '4', epy_block_0_0_0, '4']
+- [epy_block_0_0, '5', epy_block_0_0_0, '5']
+- [epy_block_0_0, '6', epy_block_0_0_0, '6']
+- [epy_block_0_0, '7', epy_block_0_0_0, '7']
+- [epy_block_0_0, '8', epy_block_0_0_0, '8']
+- [epy_block_0_0, '9', epy_block_0_0_0, '9']
+- [epy_block_0_0_0, '0', qtgui_number_sink_0, '0']
+- [uhd_usrp_source_0, '0', epy_block_0_0, '0']
+
+metadata:
+  file_format: 1
+  grc_version: 3.10.10.0

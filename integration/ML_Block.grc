@@ -1,0 +1,136 @@
+options:
+  parameters:
+    author: ''
+    catch_exceptions: 'True'
+    category: '[GRC Hier Blocks]'
+    cmake_opt: ''
+    comment: ''
+    copyright: ''
+    description: ''
+    gen_cmake: 'On'
+    gen_linking: dynamic
+    generate_options: qt_gui
+    hier_block_src_path: '.:'
+    id: ML_Block
+    max_nouts: '0'
+    output_language: python
+    placement: (0,0)
+    qt_qss_theme: ''
+    realtime_scheduling: ''
+    run: 'True'
+    run_command: '{python} -u {filename}'
+    run_options: prompt
+    sizing_mode: fixed
+    thread_safe_setters: ''
+    title: Not titled yet
+    window_size: (1000,1000)
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [8, 8]
+    rotation: 0
+    state: enabled
+
+blocks:
+- name: samp_rate
+  id: variable
+  parameters:
+    comment: ''
+    value: '32000'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [200, 12]
+    rotation: 0
+    state: enabled
+- name: epy_block_0_0
+  id: epy_block
+  parameters:
+    _source_code: "import numpy as np\nfrom gnuradio import gr\nimport joblib\nimport\
+      \ os\n\nclass blk(gr.sync_block):\n    \"\"\"\n    ML Classifier Block (10 features\
+      \ \u2192 class 0/1/2)\n    Loads model and scaler, processes inputs in batches,\
+      \ and outputs predictions.\n    \"\"\"\n\n    def __init__(self, model_path=\"\
+      \", scaler_path=\"\", batch_size=1024, output_type=\"short\"):\n        # Detect\
+      \ output type\n        output_type = str(output_type).lower()\n        if output_type\
+      \ == \"short\":\n            out_sig = [np.int16]\n            self.out_type\
+      \ = np.int16\n        elif output_type == \"int\":\n            out_sig = [np.int32]\n\
+      \            self.out_type = np.int32\n        elif output_type == \"float\"\
+      :\n            out_sig = [np.float32]\n            self.out_type = np.float32\n\
+      \        else:\n            out_sig = [np.int16]\n            self.out_type\
+      \ = np.int16\n            print(\"[ML Block] Invalid output_type provided. Defaulting\
+      \ to 'short'.\")\n\n        gr.sync_block.__init__(\n            self,\n   \
+      \         name=\"ML Classifier Block\",\n            in_sig=[np.float32]*10,\n\
+      \            out_sig=out_sig,\n        )\n\n        self.model_path = str(model_path).strip()\n\
+      \        self.scaler_path = str(scaler_path).strip()\n        self.batch_size\
+      \ = max(1, int(batch_size))  # Must be at least 1\n\n        self.model = None\n\
+      \        self.scaler = None\n        self.model_loaded = False\n        self.load_attempted\
+      \ = False\n        self.total_samples = 0\n        self.error_count = 0\n\n\
+      \        print(\"=\"*50)\n        print(\"[ML Block Initialized]\")\n      \
+      \  print(f\"Model path: {self.model_path}\")\n        print(f\"Scaler path:\
+      \ {self.scaler_path}\")\n        print(f\"Batch size: {self.batch_size}\")\n\
+      \        print(f\"Output type: {output_type}\")\n        print(\"=\"*50)\n\n\
+      \        if self.model_path and self.scaler_path:\n            self.load_model()\n\
+      \        else:\n            print(\"[ML Block] No model/scaler path provided.\
+      \ Will output zeros.\")\n\n    def load_model(self):\n        if self.load_attempted:\n\
+      \            return self.model_loaded\n        self.load_attempted = True\n\n\
+      \        try:\n            if not os.path.exists(self.model_path):\n       \
+      \         print(f\"[ML Block] ERROR: Model file not found at: {self.model_path}\"\
+      )\n                return False\n            if not os.path.exists(self.scaler_path):\n\
+      \                print(f\"[ML Block] ERROR: Scaler file not found at: {self.scaler_path}\"\
+      )\n                return False\n\n            print(\"[ML Block] Loading model\
+      \ and scaler...\")\n            self.model = joblib.load(self.model_path)\n\
+      \            self.scaler = joblib.load(self.scaler_path)\n\n            # Validate\
+      \ model\n            test = np.zeros((1, 10))\n            _ = self.model.predict(self.scaler.transform(test))\n\
+      \            self.model_loaded = True\n            print(\"[ML Block] Model\
+      \ and scaler loaded successfully.\")\n\n        except Exception as e:\n   \
+      \         print(f\"[ML Block] ERROR during model loading: {e}\")\n         \
+      \   self.model_loaded = False\n        return self.model_loaded\n\n    def work(self,\
+      \ input_items, output_items):\n        n = len(input_items[0])\n        output\
+      \ = output_items[0]\n\n        if not self.model_loaded:\n            output[:n]\
+      \ = self.out_type(0)\n            return n\n\n        try:\n            idx\
+      \ = 0\n            while idx < n:\n                end = min(idx + self.batch_size,\
+      \ n)\n                size = end - idx\n\n                # Build feature matrix\
+      \ (batch)\n                batch = np.zeros((size, 10), dtype=np.float32)\n\
+      \                for i in range(10):\n                    batch[:, i] = input_items[i][idx:end]\n\
+      \n                # Scale features\n                scaled = self.scaler.transform(batch)\n\
+      \n                # Predict\n                pred = self.model.predict(scaled).astype(self.out_type)\n\
+      \                output[idx:end] = pred\n                idx = end\n       \
+      \         self.total_samples += size\n\n        except Exception as e:\n   \
+      \         print(f\"[ML Block] ERROR during prediction: {e}\")\n            self.error_count\
+      \ += 1\n            output[:n] = self.out_type(0)\n\n        return n\n\n  \
+      \  def stop(self):\n        print(\"[ML Block] Finished.\")\n        print(f\"\
+      Total processed: {self.total_samples}\")\n        print(f\"Total errors: {self.error_count}\"\
+      )\n        return True\n"
+    affinity: ''
+    alias: ''
+    batch_size: '1024'
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    model_path: '"E:/University/Graduation project/Final/Machine learning/Single frequency/Blocks/random_forest_model
+      (1).joblib"'
+    output_type: float
+    scaler_path: '"E:/University/Graduation project/Final/Machine learning/Single
+      frequency/Blocks/scaler (1).joblib"'
+  states:
+    _io_cache: "('ML Classifier Block', 'blk', [('model_path', \"''\"), ('scaler_path',\
+      \ \"''\"), ('batch_size', '1024'), ('output_type', \"'short'\")], [('0', 'float',\
+      \ 1), ('1', 'float', 1), ('2', 'float', 1), ('3', 'float', 1), ('4', 'float',\
+      \ 1), ('5', 'float', 1), ('6', 'float', 1), ('7', 'float', 1), ('8', 'float',\
+      \ 1), ('9', 'float', 1)], [('0', 'short', 1)], '\\n    ML Classifier Block (10\
+      \ features \u2192 class 0/1/2)\\n    Loads model and scaler, processes inputs\
+      \ in batches, and outputs predictions.\\n    ', ['batch_size', 'model_path',\
+      \ 'scaler_path'])"
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [592, 160.0]
+    rotation: 0
+    state: enabled
+connections: []
+
+metadata:
+  file_format: 1
+  grc_version: 3.10.10.0
